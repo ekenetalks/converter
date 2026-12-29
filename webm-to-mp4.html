@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>WebM to MP4 converter</title>
+<meta name="claude:search" content="A WebM to MP4 video converter. Choose or drop a WebM file, convert it in the browser, and save the MP4. The video is not uploaded to a server.">
+<style>
+:root{color-scheme:light;--bg:#eef2f6;--card:#fff;--ink:#14233b;--muted:#53627a;--accent:#1f5fd0;--on:#fff;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1829;--card:#18243a;--ink:#e8eef8;--muted:#a5b3ca;--accent:#8ab4ff;--on:#0f1829}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1829;--card:#18243a;--ink:#e8eef8;--muted:#a5b3ca;--accent:#8ab4ff;--on:#0f1829}
+body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.5 system-ui,sans-serif}
+main{max-width:32rem;margin:0 auto;padding:3rem 1.25rem}
+h1{font-size:2rem;line-height:1.15;margin:0 0 .5rem}
+p{color:var(--muted)}
+#drop{display:block;background:var(--card);border:2px dashed var(--accent);border-radius:12px;padding:2.5rem 1rem;text-align:center;cursor:pointer;overflow-wrap:anywhere}
+#drop.over{border-style:solid}
+#file{position:absolute;opacity:0;width:1px;height:1px}
+#file:focus-visible+#drop{outline:3px solid var(--ink)}
+button{width:100%;margin-top:1rem;padding:.85rem;border:0;border-radius:8px;background:var(--accent);color:var(--on);font:600 1rem system-ui,sans-serif;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+progress{width:100%;margin-top:1rem;accent-color:var(--accent)}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>WebM to MP4 converter</h1>
+<p>Your video stays on your device.</p>
+<input type="file" id="file" accept=".webm,video/webm">
+<label for="file" id="drop">Choose a WebM file, or drop it here</label>
+<button id="go" disabled>Convert to MP4</button>
+<progress id="bar" max="1" value="0" hidden></progress>
+<p id="status" role="status">Loading the converter…</p>
+<button id="save" hidden>Save MP4</button>
+</main>
+<script type="module">
+const $=id=>document.getElementById(id);
+let M,file,result,busy=false;
+const say=t=>$('status').textContent=t;
+const ready=()=>$('go').disabled=!(M&&file)||busy;
+function pick(f){
+  if(!f||busy)return;
+  file=f;result=null;$('save').hidden=true;
+  $('drop').textContent=f.name+' ('+(f.size/1048576).toFixed(1)+' MB)';
+  if(M)say('Ready to convert.');
+  ready();
+}
+$('file').onchange=e=>pick(e.target.files[0]);
+['dragover','dragleave','drop'].forEach(n=>addEventListener(n,e=>{
+  e.preventDefault();
+  $('drop').classList.toggle('over',n==='dragover');
+  if(n==='drop')pick(e.dataTransfer.files[0]);
+}));
+$('go').onclick=async()=>{
+  busy=true;ready();$('save').hidden=true;$('bar').hidden=false;$('bar').value=0;
+  say('Converting. Keep this tab open.');
+  try{
+    if(!('VideoEncoder' in window))throw new Error('This browser can’t convert video. Try a recent Chrome or Edge.');
+    const input=new M.Input({source:new M.BlobSource(file),formats:M.ALL_FORMATS});
+    const output=new M.Output({format:new M.Mp4OutputFormat(),target:new M.BufferTarget()});
+    const aac=await M.canEncodeAudio('aac');
+    const job=await M.Conversion.init({input,output,video:{codec:'avc'},audio:aac?{codec:'aac'}:{}});
+    if(!job.isValid||job.discardedTracks.length)throw new Error('This browser can’t convert every track in this file. Try Chrome or Edge on a computer.');
+    job.onProgress=p=>$('bar').value=p;
+    await job.execute();
+    result={filename:file.name.replace(/\.webm$/i,'')+'.mp4',data:new Blob([output.target.buffer],{type:'video/mp4'})};
+    $('save').hidden=false;
+    say(aac?'Done. Your MP4 is ready.':'Done. This browser can’t make AAC audio, so some players may play the MP4 without sound.');
+  }catch(e){say('Conversion failed. '+e.message)}
+  $('bar').hidden=true;busy=false;ready();
+};
+$('save').onclick=async()=>{
+  try{
+    if(window.claude){
+      const d=await window.claude.use('downloads');
+      if(!d)return say('Saving isn’t available in this view.');
+      await d.save(result);
+    }else{
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(result.data);a.download=result.filename;a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+    }
+  }catch{say('The file wasn’t saved. Press Save MP4 to try again.')}
+};
+try{
+  M=await import('https://cdn.jsdelivr.net/npm/mediabunny@1.66.6/dist/bundles/mediabunny.min.mjs');
+  say(file?'Ready to convert.':'');ready();
+}catch{say('The converter didn’t load. Check your connection and reload.')}
+</script>
+</body>
+</html>
